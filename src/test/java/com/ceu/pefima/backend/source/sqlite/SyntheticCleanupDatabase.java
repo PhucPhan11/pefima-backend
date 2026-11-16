@@ -9,7 +9,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Builds a writable {@code notion_cleanup} v1.2 database filled with synthetic
+ * Builds a writable {@code notion_cleanup} v1.3 database filled with synthetic
  * values only. Never put real PeFiMa data here.
  */
 final class SyntheticCleanupDatabase {
@@ -36,6 +36,12 @@ final class SyntheticCleanupDatabase {
 
     static final String TRANSFER = "000000000000000000000000000000d1";
 
+    static final String BUDGET_TRANSFER = "000000000000000000000000000000d2";
+
+    static final String CORRECTION = "000000000000000000000000000000d3";
+
+    static final String SAVING = "000000000000000000000000000000d4";
+
     static final String MARCH_BALANCE = "0000000000000000000000000000ba03";
 
     static final String YEAR_BALANCE = "0000000000000000000000000000ba00";
@@ -49,7 +55,7 @@ final class SyntheticCleanupDatabase {
     private SyntheticCleanupDatabase(Path file) {
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl("jdbc:sqlite:" + file.toAbsolutePath());
-        new ResourceDatabasePopulator(new ClassPathResource("pefima-data/schema-v1.2.sql")).execute(dataSource);
+        new ResourceDatabasePopulator(new ClassPathResource("pefima-data/schema-v1.3.sql")).execute(dataSource);
         this.jdbc = JdbcClient.create(dataSource);
     }
 
@@ -118,6 +124,27 @@ final class SyntheticCleanupDatabase {
         field(TRANSFER, "Internal Transactions", "Amount", "5", "5", null);
         relation(TRANSFER, "Internal Transactions", "From", WALLET);
         relation(TRANSFER, "Internal Transactions", "To", BUDGET);
+
+        // Contract 1.3 categories keep their source headers as canonical fields.
+        page(BUDGET_TRANSFER, "Budgets Transactions");
+        field(BUDGET_TRANSFER, "Budgets Transactions", "Name", "Synthetic budget move", null, null);
+        field(BUDGET_TRANSFER, "Budgets Transactions", "Amount", "3", "3", null);
+        field(BUDGET_TRANSFER, "Budgets Transactions", "Date", "January 4, 2026", null, "2026-01-04");
+        relation(BUDGET_TRANSFER, "Budgets Transactions", "From", EMERGENCY_TARGET);
+        relation(BUDGET_TRANSFER, "Budgets Transactions", "To", BUDGET);
+
+        page(CORRECTION, "Correction");
+        field(CORRECTION, "Correction", "Name", "Synthetic correction", null, null);
+        field(CORRECTION, "Correction", "Amount", "1", "1", null);
+        field(CORRECTION, "Correction", "Date", "January 5, 2026", null, "2026-01-05");
+        relation(CORRECTION, "Correction", "To Wallet", WALLET);
+        relation(CORRECTION, "Correction", "📚 Budget", BUDGET);
+
+        page(SAVING, "Saving Investing");
+        field(SAVING, "Saving Investing", "Name", "Synthetic saving", null, null);
+        field(SAVING, "Saving Investing", "Amount", "2", "2", null);
+        field(SAVING, "Saving Investing", "Date", "January 6, 2026", null, "2026-01-06");
+        relation(SAVING, "Saving Investing", "To", EMERGENCY_WALLET);
 
         // Year row first: the source orders Balance rows arbitrarily.
         page(YEAR_BALANCE, "Balance");

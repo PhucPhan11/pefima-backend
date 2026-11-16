@@ -70,7 +70,7 @@ src/main/resources/application.properties
 pefima-local.properties            git-ignored local settings (real holdings), imported by application.properties
 src/test/java/com/ceu/pefima/backend/api/             @WebMvcTest controller tests + OpenAPI/Swagger UI test
 src/test/java/com/ceu/pefima/backend/source/sqlite/   adapter tests + SyntheticCleanupDatabase fixture builder
-src/test/resources/pefima-data/schema-v1.2.sql        verbatim copy of pefima-data/notion_cleanup/schema.sql
+src/test/resources/pefima-data/schema-v1.3.sql        verbatim copy of pefima-data/notion_cleanup/schema.sql
 ```
 
 Put new code in sub-packages of `com.ceu.pefima.backend` so component scanning picks it up. Packages are `@NullMarked` (JSpecify), so mark nullable record components and returns with `@Nullable`.
@@ -80,14 +80,15 @@ Put new code in sub-packages of `com.ceu.pefima.backend` so component scanning p
 The backend collects data from `pefima-data` through source-agnostic ports in `source/`: `SnapshotSource`, `BudgetEnvelopeSource`, `WalletAccountSource`, `TransactionSource`, `MonthlyBalanceSource`, and `ReviewIssueSource`. The only adapter so far is `source/sqlite`, which reads the database written by `pefima-data`'s `notion_cleanup` importer through its app-facing views (`budget_envelope_observations`, `wallet_account_observations`, `transaction_observations`, `monthly_balance_observations`) and its `export_snapshots`, `schema_meta`, `conflicts`, and `unknown_fields` tables.
 
 - It's enabled only when `pefima.source.sqlite.path` is set (example commented in `application.properties`). Without it, no source beans exist and the app still starts.
-- It opens the file **read-only** (`SQLiteConfig.setReadOnly`). It fails at startup if the file is missing or `schema_meta.schema_version` isn't `1.2` (pefima-data's importer upgrades 1.0 and 1.1 databases in place when it ingests). Never write to the pefima-data database.
+- It opens the file **read-only** (`SQLiteConfig.setReadOnly`). It fails at startup if the file is missing or `schema_meta.schema_version` isn't `1.3` (pefima-data's importer upgrades 1.0–1.2 databases in place when it ingests; contract 1.3 since 2026-11-16, and a 1.2 database is refused until the next ingest upgrades it). Never write to the pefima-data database.
 - The SQLite `DataSource` is deliberately not a bean, so it can't become the app's primary database through auto-configuration. Keep it that way if you add a real database.
 - Every data query takes an explicit `snapshotId`, and an unknown ID throws `UnknownSnapshotException`. Don't add "latest snapshot" defaults; snapshot choice belongs to the user or caller.
 - `ReviewIssue` deliberately omits `conflicts.value_a`/`value_b` (raw financial values). Don't add them.
-- If `schema.sql` in pefima-data changes, refresh `src/test/resources/pefima-data/schema-v1.2.sql` (rename it for a new version) and `SqliteCleanupDatabase.SUPPORTED_SCHEMA_VERSION`.
+- If `schema.sql` in pefima-data changes, refresh `src/test/resources/pefima-data/schema-v1.3.sql` (rename it for a new version) and `SqliteCleanupDatabase.SUPPORTED_SCHEMA_VERSION`.
+- `TransactionKind` follows the view's `kind`: `EXPENSE`, `INCOME`, `INTERNAL_TRANSFER`, and since contract 1.3 `BUDGET_TRANSFER` (Budgets Transactions), `CORRECTION`, and `SAVING_INVESTING`; anything else is `UNKNOWN`. A budget transfer moves money between budgets: both account IDs are `null`, `fromBudgetId` is the source budget and `budgetId` the destination. A correction has the corrected wallet in `toAccountId` and its budget in `budgetId`. Snapshots ingested before 1.3 have no rows of these kinds until they are re-ingested. The contract's `loan_observations` (Onloan) and `debt_observations` (Debt) views have no port yet.
 - `WalletAccount.etfCompany` comes from the view's `etf_company`: the title of a Fund wallet's `ETF Company` relation, a page outside the export. It is a name only; the importer keeps the link in `relations.external_locator`, and the API must never return that link. Titles are written at ingest time (contract 1.2), so a database ingested earlier has `null` here until it is re-ingested.
 - `WalletAccount.emergencyFundAllocation` is true when the wallet has a `relations` row with `canonical_field = 'emergency_fund_allocation_relation'` (Notion's `🏹 EmerFund Allocation`, from the 2025 exports on). The view has no column for it, so `SqliteWalletAccountSource` checks with `EXISTS` on the `relations` table. That is the adapter's only read of `relations`, and it never selects the relation's target or link. The relation exists in contract 1.2, so it needs no re-ingest.
-- Test with `SyntheticCleanupDatabase` (synthetic IDs and amounts only), never with the real database. Since 2026-10-21 the real local DB is built with `notion_cleanup`'s `"mode": "all"` scope and `tools\ingest_weekly_exports.py` in pefima-data: one snapshot per 2026 weekly export plus one per archived year 2022–2025 (nominal export date `<year>-12-31`, so `year` is the data year), each with all five categories (2022 has no Budget). Since the follow-up importer fixes, these snapshots carry no open review items.
+- Test with `SyntheticCleanupDatabase` (synthetic IDs and amounts only), never with the real database. Since 2026-10-21 the real local DB is built with `notion_cleanup`'s `"mode": "all"` scope and `tools\ingest_weekly_exports.py` in pefima-data: one snapshot per 2026 weekly export plus one per archived year 2022–2025 (nominal export date `<year>-12-31`, so `year` is the data year), each with every imported category (2022 has no Budget; the contract 1.3 categories only after a re-ingest). Since the follow-up importer fixes, these snapshots carry no open review items.
 - A future CSV-archive adapter should implement the same ports. It must take an explicit 2026 weekly root rather than picking one.
 
 ## REST API
@@ -153,7 +154,7 @@ Most online examples target Boot 3. Watch for these differences:
 The backend has no domain model yet. The analysis behind one lives in the data repo. Read these before designing entities or APIs:
 
 - `..\pefima-data\data-structure.md`: section 6 covers row grain and relationships, section 7 has the **proposed normalized schema** (`ExportSnapshot`, `Page`, `WalletAccount`, `BudgetEnvelope`, `Transaction`, `Loan`, `Debt`, `MonthlyBalance`, `Relation`, `ComputedProperty`), and section 9 lists **open questions** that are still unanswered: authoritative 2026 root, currency, timezone, formula materialization, and whether Budget rows are envelopes or accounts. Don't settle those questions in code. Ask the user.
-- `..\pefima-data\notion_cleanup\schema.sql`: the versioned SQLite contract (v1.2) produced by the Notion cleanup importer. This is the most likely data source for the backend.
+- `..\pefima-data\notion_cleanup\schema.sql`: the versioned SQLite contract (v1.3) produced by the Notion cleanup importer. This is the most likely data source for the backend.
 - `..\pefima-data\.github\instructions\notion-field-mapping.instructions.md`: the authoritative field-alias mapping. Don't re-create mappings in Java.
 - `..\pefima-data\CLAUDE.md`: commands and conventions for the Python tools in that repo.
 
@@ -172,3 +173,25 @@ Categories: `Balance`, `Budget`, `Budgets Transactions`, `Correction`, `Debt`, `
 - `README.md` is **UTF-16 LE with BOM** (it contains only a title). Rewrite it as UTF-8 if you edit it, and tell the user you did.
 - `.gitattributes` forces `mvnw` to LF and `*.cmd` to CRLF. `core.autocrlf=true` in this checkout.
 - `.idea/` and `target/` are git-ignored.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.
+
+## Knowledge graph in this repo
+
+`graphify claude install` owns the `## graphify` section above and rewrites it on reinstall. Keep repo-specific notes here instead.
+
+- **What is committed:** `graphify-out/graph.json`, `GRAPH_REPORT.md`, `graph.html` (open it in a browser), and `.graphify_labels.json` (community names). Everything else there is git-ignored local state: `cache/`, `manifest.json`, `cost.json`, `memory/`, `.graphify_build_state.json`, the `.graphify_labels.json.sig` and `.pending.json` files, the dated backup folders that `graphify update` writes (`graphify-out/<yyyy-mm-dd>/`), and `.graphify_python` and `.graphify_root`, which hold absolute paths on this machine.
+- **Refresh after code changes:** run `graphify update .` and commit the new `graph.json` and `GRAPH_REPORT.md` with the change. It's AST only, with no LLM call and no cost. If it refuses because the graph would shrink (code was deleted), rerun it with `--force`.
+- **Refresh after doc changes:** run `/graphify . --update` in Claude Code. `CLAUDE.md` and `README.md` concepts come from an LLM pass, and `graphify update` skips docs.
+- **Hook:** a non-blocking PreToolUse hook (`graphify hook-guard search|read`) nudges Grep, Bash, Read, and Glob calls toward `graphify query`. It lives in the git-ignored `.claude/settings.local.json` on the user's machine, so other clones don't need graphify installed.
+- **Limits:** `src/test/resources/pefima-data/schema-v1.3.sql` isn't in the graph, because graphify's SQL parser (`pip install "graphifyy[sql]"`) isn't installed. The graph shows structure (references, imports, calls, communities), not behaviour, so confirm in the source before you edit. The 2026-11-16 build had 333 edges whose endpoint wasn't a graph node, mostly references to library types.
+- **Data safety:** the graph holds only code symbols and the concepts in this repo's docs. Never run graphify on `../pefima-data`, the SQLite database, or `pefima-local.properties`. Their real financial data would end up in a committed `graph.json`.

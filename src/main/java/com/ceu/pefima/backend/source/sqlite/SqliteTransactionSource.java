@@ -35,7 +35,7 @@ final class SqliteTransactionSource implements TransactionSource {
                 rs.getString("name"), SqliteRows.decimal(rs, "amount_decimal"),
                 SqliteRows.datePartOrNull(rs, "occurred_at"), SqliteRows.dateTimeOrNull(rs, "occurred_at"),
                 rs.getString("raw_date_text"), rs.getString("month"), rs.getString("from_account_id"),
-                rs.getString("to_account_id"), rs.getString("budget_id"), rs.getString("default_budget_id"),
+                rs.getString("to_account_id"), rs.getString("from_budget_id"), rs.getString("budget_id"), rs.getString("default_budget_id"),
                 rs.getString("insert_budget_id"), rs.getString("tags_json"), rs.getString("description"),
                 rs.getString("notes"), rs.getString("condition_raw"), rs.getString("paid_raw"),
                 rs.getString("spent_raw"), SqliteRows.decimal(rs, "differ_decimal"),

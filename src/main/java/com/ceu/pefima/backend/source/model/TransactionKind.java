@@ -13,6 +13,15 @@ public enum TransactionKind {
 
     INTERNAL_TRANSFER("internal_transfer"),
 
+    /** Money moved between two budgets (Notion's Budgets Transactions); no account changes. */
+    BUDGET_TRANSFER("budget_transfer"),
+
+    /** A balance correction of one wallet (Notion's Correction). */
+    CORRECTION("correction"),
+
+    /** A saving or investing entry (Notion's Saving Investing). */
+    SAVING_INVESTING("saving_investing"),
+
     UNKNOWN("unknown");
 
     private final String sourceValue;

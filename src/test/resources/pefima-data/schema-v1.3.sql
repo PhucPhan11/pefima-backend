@@ -192,11 +192,14 @@ CREATE INDEX IF NOT EXISTS idx_conflicts_snapshot
 CREATE INDEX IF NOT EXISTS idx_unknown_fields_snapshot
     ON unknown_fields(snapshot_id, page_id, category);
 
-INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1.2');
+INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1.3');
 
 -- 1.1 added monthly_balance_observations; 1.2 added etf_company to
--- wallet_account_observations. Older 1.0 and 1.1 databases are upgraded in
--- place by notion_cleanup.storage.initialize_database (views only).
+-- wallet_account_observations; 1.3 added the Budgets Transactions,
+-- Correction, and Saving Investing kinds to transaction_observations plus
+-- loan_observations and debt_observations. Older 1.0-1.2 databases are
+-- upgraded in place by notion_cleanup.storage.initialize_database (views
+-- only; rows for the new categories need a re-ingest).
 DROP VIEW IF EXISTS monthly_balance_observations;
 CREATE VIEW IF NOT EXISTS monthly_balance_observations AS
 WITH fields AS (
@@ -395,7 +398,11 @@ relation_values AS (
         MAX(CASE WHEN canonical_field = 'income_default_budget_allocation'
             THEN target_page_id END) AS budget_id,
         MAX(CASE WHEN canonical_field = 'income_insert_budget_allocation'
-            THEN target_page_id END) AS insert_budget_id
+            THEN target_page_id END) AS insert_budget_id,
+        MAX(CASE WHEN canonical_field = 'To Wallet'
+            THEN target_page_id END) AS to_wallet_id,
+        MAX(CASE WHEN canonical_field = '📚 Budget'
+            THEN target_page_id END) AS correction_budget_id
     FROM relations
     WHERE resolution_status IN ('resolved', 'resolved_configured')
     GROUP BY snapshot_id, source_page_id
@@ -409,6 +416,9 @@ SELECT
         WHEN 'Expenses' THEN 'expense'
         WHEN 'Income' THEN 'income'
         WHEN 'Internal Transactions' THEN 'internal_transfer'
+        WHEN 'Budgets Transactions' THEN 'budget_transfer'
+        WHEN 'Correction' THEN 'correction'
+        WHEN 'Saving Investing' THEN 'saving_investing'
         ELSE 'unknown'
     END AS kind,
     f.source_root_id,
@@ -417,15 +427,28 @@ SELECT
     f.occurred_at,
     f.raw_date_text,
     f.month,
-    r.from_relation_id AS from_account_id,
-    r.to_relation_id AS to_account_id,
-    CAST(NULL AS TEXT) AS from_budget_id,
+    -- Budgets Transactions move money between budgets, so their From/To are
+    -- budget IDs, not accounts. A Correction adjusts one wallet (To Wallet)
+    -- and names its budget (📚 Budget).
+    CASE WHEN f.category = 'Budgets Transactions' THEN NULL
+        ELSE r.from_relation_id END AS from_account_id,
     CASE
+        WHEN f.category = 'Budgets Transactions' THEN NULL
+        WHEN f.category = 'Correction' THEN r.to_wallet_id
+        ELSE r.to_relation_id
+    END AS to_account_id,
+    CASE WHEN f.category = 'Budgets Transactions' THEN r.from_relation_id
+        END AS from_budget_id,
+    CASE
+        WHEN f.category = 'Budgets Transactions' THEN r.to_relation_id
+        WHEN f.category = 'Correction' THEN r.correction_budget_id
         WHEN r.budget_id IS NOT NULL AND r.insert_budget_id IS NOT NULL
             THEN NULL
         ELSE COALESCE(r.budget_id, r.insert_budget_id, r.budget_relation_id)
     END AS to_budget_id,
     CASE
+        WHEN f.category = 'Budgets Transactions' THEN r.to_relation_id
+        WHEN f.category = 'Correction' THEN r.correction_budget_id
         WHEN r.budget_id IS NOT NULL AND r.insert_budget_id IS NOT NULL
             THEN NULL
         ELSE COALESCE(r.budget_id, r.insert_budget_id, r.budget_relation_id)
@@ -447,4 +470,102 @@ JOIN pages p ON p.page_id = f.page_id
 JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id
 LEFT JOIN relation_values r
     ON r.snapshot_id = f.snapshot_id AND r.page_id = f.page_id
-WHERE f.category IN ('Expenses', 'Income', 'Internal Transactions');
+WHERE f.category IN (
+    'Expenses', 'Income', 'Internal Transactions',
+    'Budgets Transactions', 'Correction', 'Saving Investing'
+);
+
+-- Money lent out (Onloan). Description and the 2024-only Collateral
+-- Description / Note stay separate columns (owner, 2026-11-16).
+DROP VIEW IF EXISTS loan_observations;
+CREATE VIEW IF NOT EXISTS loan_observations AS
+WITH fields AS (
+    SELECT
+        snapshot_id,
+        page_id,
+        MAX(source_root_id) AS source_root_id,
+        MAX(CASE WHEN canonical_field = 'Name'
+            THEN COALESCE(normalized_text, raw_text) END) AS name,
+        MAX(CASE WHEN canonical_field = 'Description'
+            THEN COALESCE(normalized_text, raw_text) END) AS description,
+        MAX(CASE WHEN canonical_field = 'Collateral Description'
+            THEN COALESCE(normalized_text, raw_text) END)
+            AS collateral_description,
+        MAX(CASE WHEN canonical_field = 'Note'
+            THEN COALESCE(normalized_text, raw_text) END) AS note,
+        MAX(CASE WHEN canonical_field = 'How much?'
+            THEN normalized_decimal END) AS principal_decimal,
+        MAX(CASE WHEN canonical_field = 'Payment'
+            THEN normalized_decimal END) AS paid_decimal,
+        MAX(CASE WHEN canonical_field = 'Remaining'
+            THEN normalized_decimal END) AS remaining_decimal,
+        MAX(CASE WHEN canonical_field = 'Repayment Status'
+            THEN COALESCE(normalized_text, raw_text) END) AS repayment_status,
+        MAX(CASE WHEN canonical_field = 'Loan Start Date'
+            THEN normalized_date END) AS started_at,
+        MAX(CASE WHEN canonical_field = 'Loan Start Date'
+            THEN raw_text END) AS raw_start_date_text
+    FROM field_observations
+    WHERE resolution_status = 'resolved'
+    GROUP BY snapshot_id, page_id
+)
+SELECT
+    f.snapshot_id,
+    s.export_date,
+    s.year,
+    f.page_id AS loan_id,
+    f.source_root_id,
+    f.name,
+    f.description,
+    f.collateral_description,
+    f.note,
+    f.principal_decimal,
+    f.paid_decimal,
+    f.remaining_decimal,
+    f.repayment_status,
+    f.started_at,
+    f.raw_start_date_text
+FROM fields f
+JOIN pages p ON p.page_id = f.page_id AND p.category = 'Onloan'
+JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id;
+
+-- Money owed (Debt). The figures are Notion rollups/formulas, kept as
+-- exported; the creditor's Income rows link back through relations.
+DROP VIEW IF EXISTS debt_observations;
+CREATE VIEW IF NOT EXISTS debt_observations AS
+WITH fields AS (
+    SELECT
+        snapshot_id,
+        page_id,
+        MAX(source_root_id) AS source_root_id,
+        MAX(CASE WHEN canonical_field = 'In Debt With'
+            THEN COALESCE(normalized_text, raw_text) END) AS counterparty,
+        MAX(CASE WHEN canonical_field = 'Debt Condition'
+            THEN normalized_decimal END) AS condition_decimal,
+        MAX(CASE WHEN canonical_field = 'Debt Top-down'
+            THEN normalized_decimal END) AS top_down_decimal,
+        MAX(CASE WHEN canonical_field = 'Debt Top-up'
+            THEN normalized_decimal END) AS top_up_decimal,
+        MAX(CASE WHEN canonical_field = 'Starting Balance'
+            THEN normalized_decimal END) AS starting_balance_decimal,
+        MAX(CASE WHEN canonical_field = 'Debt-free'
+            THEN COALESCE(normalized_text, raw_text) END) AS debt_free_raw
+    FROM field_observations
+    WHERE resolution_status = 'resolved'
+    GROUP BY snapshot_id, page_id
+)
+SELECT
+    f.snapshot_id,
+    s.export_date,
+    s.year,
+    f.page_id AS debt_id,
+    f.source_root_id,
+    f.counterparty,
+    f.condition_decimal,
+    f.top_down_decimal,
+    f.top_up_decimal,
+    f.starting_balance_decimal,
+    f.debt_free_raw
+FROM fields f
+JOIN pages p ON p.page_id = f.page_id AND p.category = 'Debt'
+JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id;

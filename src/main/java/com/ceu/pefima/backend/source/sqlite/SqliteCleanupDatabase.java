@@ -19,7 +19,7 @@ import com.ceu.pefima.backend.source.UnknownSnapshotException;
  */
 final class SqliteCleanupDatabase {
 
-    static final String SUPPORTED_SCHEMA_VERSION = "1.2";
+    static final String SUPPORTED_SCHEMA_VERSION = "1.3";
 
     private final Path path;
 

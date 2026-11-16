@@ -21,6 +21,8 @@ import com.ceu.pefima.backend.source.model.TransactionKind;
 import com.ceu.pefima.backend.source.model.WalletAccount;
 
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.BUDGET;
+import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.BUDGET_TRANSFER;
+import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.CORRECTION;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.EMERGENCY_TARGET;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.EMERGENCY_WALLET;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.EMPTY_SNAPSHOT;
@@ -29,6 +31,7 @@ import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.FUND
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.INCOME;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.MARCH_BALANCE;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.ROOT;
+import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.SAVING;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.SNAPSHOT;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.TRANSFER;
 import static com.ceu.pefima.backend.source.sqlite.SyntheticCleanupDatabase.WALLET;
@@ -56,7 +59,7 @@ class SqliteSourcesTest {
     void describesContract() {
         assertThat(new SqliteSnapshotSource(this.database).describeContract())
             .satisfies((contract) -> {
-                assertThat(contract.schemaVersion()).isEqualTo("1.2");
+                assertThat(contract.schemaVersion()).isEqualTo("1.3");
                 assertThat(contract.mappingFileHash()).isEqualTo("mapping-hash-0001");
             });
     }
@@ -100,10 +103,30 @@ class SqliteSourcesTest {
     @Test
     void readsTransactionsOrderedByDateWithUndatedFirst() {
         List<Transaction> transactions = new SqliteTransactionSource(this.database).findBySnapshot(SNAPSHOT);
-        assertThat(transactions).extracting(Transaction::transactionId).containsExactly(TRANSFER, INCOME, EXPENSE);
+        assertThat(transactions).extracting(Transaction::transactionId).containsExactly(TRANSFER, INCOME, EXPENSE,
+                BUDGET_TRANSFER, CORRECTION, SAVING);
         assertThat(transactions).extracting(Transaction::kind)
-            .containsExactly(TransactionKind.INTERNAL_TRANSFER, TransactionKind.INCOME, TransactionKind.EXPENSE);
+            .containsExactly(TransactionKind.INTERNAL_TRANSFER, TransactionKind.INCOME, TransactionKind.EXPENSE,
+                    TransactionKind.BUDGET_TRANSFER, TransactionKind.CORRECTION, TransactionKind.SAVING_INVESTING);
         assertThat(transactions).allSatisfy((transaction) -> assertThat(transaction.provenance()).isEqualTo(PROVENANCE));
+    }
+
+    @Test
+    void mapsBudgetTransferBetweenBudgetsWithoutAccounts() {
+        Transaction move = transaction(BUDGET_TRANSFER);
+        assertThat(move.fromAccountId()).isNull();
+        assertThat(move.toAccountId()).isNull();
+        assertThat(move.fromBudgetId()).isEqualTo(EMERGENCY_TARGET);
+        assertThat(move.budgetId()).isEqualTo(BUDGET);
+    }
+
+    @Test
+    void mapsCorrectionToItsWalletAndBudget() {
+        Transaction correction = transaction(CORRECTION);
+        assertThat(correction.fromAccountId()).isNull();
+        assertThat(correction.toAccountId()).isEqualTo(WALLET);
+        assertThat(correction.fromBudgetId()).isNull();
+        assertThat(correction.budgetId()).isEqualTo(BUDGET);
     }
 
     @Test

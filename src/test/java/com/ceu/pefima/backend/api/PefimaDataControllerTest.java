@@ -114,7 +114,7 @@ class PefimaDataControllerTest {
     void listsTransactions() {
         Transaction income = new Transaction("txn-1", TransactionKind.INCOME, "Synthetic salary",
                 new BigDecimal("1000.50"), LocalDate.of(2026, 1, 2), LocalDateTime.of(2026, 1, 2, 9, 30),
-                "January 2, 2026 9:30 AM", null, null, "wallet-1", "budget-1", "budget-1", null, null, null, null,
+                "January 2, 2026 9:30 AM", null, null, "wallet-1", null, "budget-1", "budget-1", null, null, null, null,
                 null, null, null, null, null, null, null, PROVENANCE);
         given(this.transactions.findBySnapshot(SNAPSHOT)).willReturn(List.of(income));
         assertThat(this.mvc.get().uri("/api/snapshots/{id}/transactions", SNAPSHOT)).hasStatusOk()
