@@ -184,6 +184,33 @@ class SqliteSourcesTest {
     }
 
     @Test
+    void servesRepeatedReadsFromTheCache() {
+        SqliteTransactionSource transactions = new SqliteTransactionSource(this.database);
+        List<Transaction> first = transactions.findBySnapshot(SNAPSHOT);
+        assertThat(transactions.findBySnapshot(SNAPSHOT)).isSameAs(first);
+        assertThat(new SqliteWalletAccountSource(this.database).findBySnapshot(SNAPSHOT))
+            .isSameAs(new SqliteWalletAccountSource(this.database).findBySnapshot(SNAPSHOT));
+    }
+
+    @Test
+    void rejectsUnknownSnapshotOnEveryRead() {
+        SqliteTransactionSource transactions = new SqliteTransactionSource(this.database);
+        for (int i = 0; i < 2; i++) {
+            assertThatExceptionOfType(UnknownSnapshotException.class)
+                .isThrownBy(() -> transactions.findBySnapshot("missing"));
+        }
+    }
+
+    @Test
+    void warmsEverySnapshot() {
+        SqliteCacheWarmer warmer = new SqliteCacheWarmer(new SqliteSnapshotSource(this.database),
+                new SqliteTransactionSource(this.database), new SqliteWalletAccountSource(this.database),
+                new SqliteBudgetEnvelopeSource(this.database), new SqliteMonthlyBalanceSource(this.database),
+                new SqliteReviewIssueSource(this.database));
+        assertThat(warmer.warmUp()).isEqualTo(2);
+    }
+
+    @Test
     void rejectsUnknownSnapshot() {
         assertThatExceptionOfType(UnknownSnapshotException.class)
             .isThrownBy(() -> new SqliteBudgetEnvelopeSource(this.database).findBySnapshot("missing"))

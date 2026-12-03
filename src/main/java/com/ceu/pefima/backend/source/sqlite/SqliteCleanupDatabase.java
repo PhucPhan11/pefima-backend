@@ -2,6 +2,8 @@ package com.ceu.pefima.backend.source.sqlite;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
 import org.sqlite.SQLiteConfig;
@@ -27,6 +29,8 @@ final class SqliteCleanupDatabase {
 
     private final JdbcClient jdbc;
 
+    private final SnapshotCache cache;
+
     SqliteCleanupDatabase(Path path) {
         this.path = path.toAbsolutePath().normalize();
         if (!Files.isRegularFile(this.path)) {
@@ -38,6 +42,7 @@ final class SqliteCleanupDatabase {
         this.dataSource.setUrl("jdbc:sqlite:" + this.path);
         this.jdbc = JdbcClient.create(this.dataSource);
         verifySchemaVersion();
+        this.cache = new SnapshotCache(this.path);
     }
 
     private void verifySchemaVersion() {
@@ -67,6 +72,14 @@ final class SqliteCleanupDatabase {
 
     JdbcClient jdbc() {
         return this.jdbc;
+    }
+
+    /**
+     * Returns the cached result of {@code loader} for one view of one snapshot,
+     * loading it on first use. See {@link SnapshotCache}.
+     */
+    <T> List<T> cached(String view, String snapshotId, Supplier<? extends List<T>> loader) {
+        return this.cache.get(view, snapshotId, loader);
     }
 
     void requireSnapshot(String snapshotId) {

@@ -18,6 +18,10 @@ final class SqliteTransactionSource implements TransactionSource {
 
     @Override
     public List<Transaction> findBySnapshot(String snapshotId) {
+        return this.database.cached("transactions", snapshotId, () -> read(snapshotId));
+    }
+
+    private List<Transaction> read(String snapshotId) {
         this.database.requireSnapshot(snapshotId);
         return this.database.jdbc()
             .sql("""

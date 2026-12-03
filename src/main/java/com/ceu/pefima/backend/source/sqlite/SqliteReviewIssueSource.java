@@ -19,6 +19,10 @@ final class SqliteReviewIssueSource implements ReviewIssueSource {
 
     @Override
     public List<ReviewIssue> findBySnapshot(String snapshotId) {
+        return this.database.cached("review-issues", snapshotId, () -> read(snapshotId));
+    }
+
+    private List<ReviewIssue> read(String snapshotId) {
         this.database.requireSnapshot(snapshotId);
         return this.database.jdbc()
             .sql("""

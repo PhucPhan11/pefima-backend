@@ -2,6 +2,7 @@ package com.ceu.pefima.backend.source.sqlite;
 
 import java.nio.file.Path;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -57,6 +58,14 @@ public class SqliteSourceConfiguration {
     @Bean
     ReviewIssueSource reviewIssueSource(SqliteCleanupDatabase database) {
         return new SqliteReviewIssueSource(database);
+    }
+
+    @Bean
+    @ConditionalOnBooleanProperty(name = "pefima.source.sqlite.warm-up", matchIfMissing = true)
+    SqliteCacheWarmer pefimaSqliteCacheWarmer(SnapshotSource snapshots, TransactionSource transactions,
+            WalletAccountSource wallets, BudgetEnvelopeSource budgets, MonthlyBalanceSource monthlyBalances,
+            ReviewIssueSource reviewIssues) {
+        return new SqliteCacheWarmer(snapshots, transactions, wallets, budgets, monthlyBalances, reviewIssues);
     }
 
 }
