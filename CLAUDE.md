@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|
 | Spring Boot | `4.1.2` (parent `spring-boot-starter-parent`; upgraded from 4.0.6 on 2026-10-19 and from 4.1.1 on 2026-10-22). Boot 4.1 is officially compatible only up to Java 26; the user chose Java 27 anyway on 2026-10-22 (it builds, tests and runs). Move to Boot 4.2.0, which lists Java 27, once it is GA |
 | Java | `27` (`<java.version>` in `pom.xml`; moved from 21 on 2026-10-22), through a JDK toolchain (see "JDK toolchain" below) |
-| Build | Maven via wrapper (`mvnw` / `mvnw.cmd`, wrapper 3.3.4, Maven 3.9.14, `only-script` distribution), plus `maven-toolchains-plugin` (`select-jdk-toolchain`; pinned via `<maven-toolchains-plugin.version>`, not in the Boot BOM) |
+| Build | Maven via wrapper (`mvnw` / `mvnw.cmd`, wrapper 3.3.4, Maven 3.9.14, `only-script` distribution), plus `maven-toolchains-plugin` (`select-jdk-toolchain`; pinned via `<maven-toolchains-plugin.version>`, not in the Boot BOM), and `jacoco-maven-plugin` (version from the Boot parent; `prepare-agent` + `report` on `verify`, no coverage threshold) |
 | Dependencies | `spring-boot-starter`, `spring-boot-starter-webmvc`, `springdoc-openapi-starter-webmvc-ui` (pinned via `<springdoc.version>`; the 3.x line is the one for Boot 4), `spring-jdbc` (plain, not the starter), `org.xerial:sqlite-jdbc` (pinned via `<sqlite-jdbc.version>`, not in the Boot BOM), `spring-boot-starter-test` (JUnit 5, AssertJ, Mockito) |
 | Coordinates | `com.ceu.pefima:backend:0.0.1-SNAPSHOT`, base package `com.ceu.pefima.backend` |
 
@@ -27,6 +27,7 @@ Run from the repository root in PowerShell:
 
 ```powershell
 .\mvnw.cmd clean verify                                   # compile + all tests + package jar
+.\mvnw.cmd clean verify  ->  target\site\jacoco\index.html # coverage report (also jacoco.csv / jacoco.xml)
 .\mvnw.cmd test -Dtest=SqliteSourcesTest                  # single test class
 .\mvnw.cmd test -Dtest=PefimaBackendApplicationTests#contextLoads   # single test method
 .\mvnw.cmd spring-boot:run                                # run on http://localhost:8080 (API answers 503: no source)
@@ -47,7 +48,7 @@ Run from the repository root in PowerShell:
 Don't change system or user environment variables yourself. Tell the user instead.
 
 **Native access:** sqlite-jdbc loads its native library with `System.load`. JDK 24+ warns about that ("restricted method"), and a later JDK will block it. So every way of running passes `--enable-native-access=ALL-UNNAMED`; keep them in sync when you add another:
-- the `native-access` property in `pom.xml`, used by Surefire's `argLine` and `spring-boot:run`'s `jvmArguments`;
+- the `native-access` property in `pom.xml`, used by Surefire's `argLine` and `spring-boot:run`'s `jvmArguments`. Surefire's is `@{argLine} ${native-access}`: `@{argLine}` carries the JaCoCo agent from `prepare-agent`, so keep that prefix or coverage drops to zero;
 - `Enable-Native-Access: ALL-UNNAMED` in the jar manifest (`maven-jar-plugin`, kept by Boot's repackage), so `java -jar` needs no flag;
 - `VM_PARAMETERS` in `.run/Pefima Backend.run.xml`;
 - `vmArgs` of the backend launch in the VS Code workspace.
