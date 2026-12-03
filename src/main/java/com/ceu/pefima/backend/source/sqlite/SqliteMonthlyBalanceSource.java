@@ -15,6 +15,10 @@ final class SqliteMonthlyBalanceSource implements MonthlyBalanceSource {
 
     @Override
     public List<MonthlyBalance> findBySnapshot(String snapshotId) {
+        return this.database.cached("monthly-balances", snapshotId, () -> read(snapshotId));
+    }
+
+    private List<MonthlyBalance> read(String snapshotId) {
         this.database.requireSnapshot(snapshotId);
         return this.database.jdbc()
             .sql("""

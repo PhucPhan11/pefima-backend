@@ -15,6 +15,10 @@ final class SqliteBudgetEnvelopeSource implements BudgetEnvelopeSource {
 
     @Override
     public List<BudgetEnvelope> findBySnapshot(String snapshotId) {
+        return this.database.cached("budgets", snapshotId, () -> read(snapshotId));
+    }
+
+    private List<BudgetEnvelope> read(String snapshotId) {
         this.database.requireSnapshot(snapshotId);
         return this.database.jdbc()
             .sql("""

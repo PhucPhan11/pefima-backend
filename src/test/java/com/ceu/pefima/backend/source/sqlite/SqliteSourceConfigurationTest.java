@@ -57,6 +57,20 @@ class SqliteSourceConfigurationTest {
     }
 
     @Test
+    void warmsTheCacheUnlessDisabled() {
+        Path file = this.tempDir.resolve("notion-clean.sqlite3");
+        SyntheticCleanupDatabase.populated(file);
+        this.contextRunner.withPropertyValues("pefima.source.sqlite.path=" + file)
+            .run((context) -> assertThat(context).hasSingleBean(SqliteCacheWarmer.class));
+        this.contextRunner
+            .withPropertyValues("pefima.source.sqlite.path=" + file, "pefima.source.sqlite.warm-up=false")
+            .run((context) -> {
+                assertThat(context).hasNotFailed();
+                assertThat(context).doesNotHaveBean(SqliteCacheWarmer.class);
+            });
+    }
+
+    @Test
     void failsWhenFileIsMissing() {
         Path file = this.tempDir.resolve("missing.sqlite3");
         this.contextRunner.withPropertyValues("pefima.source.sqlite.path=" + file).run((context) -> {

@@ -15,6 +15,10 @@ final class SqliteWalletAccountSource implements WalletAccountSource {
 
     @Override
     public List<WalletAccount> findBySnapshot(String snapshotId) {
+        return this.database.cached("wallets", snapshotId, () -> read(snapshotId));
+    }
+
+    private List<WalletAccount> read(String snapshotId) {
         this.database.requireSnapshot(snapshotId);
         return this.database.jdbc()
             // The view has no column for the "🏹 EmerFund Allocation" relation, so read
