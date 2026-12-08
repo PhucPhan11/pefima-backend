@@ -187,6 +187,16 @@ CREATE INDEX IF NOT EXISTS idx_field_observations_snapshot
     ON field_observations(snapshot_id, page_id, canonical_field);
 CREATE INDEX IF NOT EXISTS idx_relations_source
     ON relations(snapshot_id, source_page_id, canonical_field);
+-- Covering indexes for the view pivots (added within 1.3, no contract
+-- change): the fields CTEs and the per-row relation lookups read only these.
+CREATE INDEX IF NOT EXISTS idx_field_observations_pivot
+    ON field_observations(snapshot_id, page_id, category, canonical_field,
+                          resolution_status, normalized_text, raw_text,
+                          normalized_decimal, normalized_date,
+                          source_root_id);
+CREATE INDEX IF NOT EXISTS idx_relations_lookup
+    ON relations(snapshot_id, source_page_id, canonical_field,
+                 resolution_status, target_page_id, target_title);
 CREATE INDEX IF NOT EXISTS idx_conflicts_snapshot
     ON conflicts(snapshot_id, page_id, canonical_field);
 CREATE INDEX IF NOT EXISTS idx_unknown_fields_snapshot
@@ -200,6 +210,9 @@ INSERT OR IGNORE INTO schema_meta(key, value) VALUES ('schema_version', '1.3');
 -- loan_observations and debt_observations. Older 1.0-1.2 databases are
 -- upgraded in place by notion_cleanup.storage.initialize_database (views
 -- only; rows for the new categories need a re-ingest).
+-- Still within 1.3, the transaction, wallet and budget views look up
+-- relations per row instead of aggregating the whole relations table: same
+-- columns, rows and order, much faster per-snapshot reads.
 DROP VIEW IF EXISTS monthly_balance_observations;
 CREATE VIEW IF NOT EXISTS monthly_balance_observations AS
 WITH fields AS (
@@ -258,14 +271,6 @@ WITH fields AS (
     FROM field_observations
     WHERE resolution_status = 'resolved'
     GROUP BY snapshot_id, page_id
-),
-emergency_relations AS (
-    SELECT snapshot_id, source_page_id AS page_id,
-           MAX(target_page_id) AS emergency_relation_id
-    FROM relations
-    WHERE canonical_field IN ('emergency_fund_relation', 'EmerFund')
-      AND resolution_status IN ('resolved', 'resolved_configured')
-    GROUP BY snapshot_id, source_page_id
 )
 SELECT
     f.snapshot_id,
@@ -276,14 +281,16 @@ SELECT
     f.name,
     f.available_balance_decimal,
     f.starting_balance_decimal,
-    r.emergency_relation_id,
+    (SELECT MAX(r.target_page_id) FROM relations r
+      WHERE r.snapshot_id = f.snapshot_id AND r.source_page_id = f.page_id
+        AND r.canonical_field IN ('emergency_fund_relation', 'EmerFund')
+        AND r.resolution_status IN ('resolved', 'resolved_configured')
+    ) AS emergency_relation_id,
     CAST(NULL AS TEXT) AS role,
     CAST(NULL AS TEXT) AS account_id
 FROM fields f
 JOIN pages p ON p.page_id = f.page_id AND p.category = 'Budget'
-JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id
-LEFT JOIN emergency_relations r
-    ON r.snapshot_id = f.snapshot_id AND r.page_id = f.page_id;
+JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id;
 
 DROP VIEW IF EXISTS wallet_account_observations;
 CREATE VIEW IF NOT EXISTS wallet_account_observations AS
@@ -307,16 +314,6 @@ WITH fields AS (
     FROM field_observations
     WHERE resolution_status = 'resolved'
     GROUP BY snapshot_id, page_id
-),
--- The fund company of a Fund wallet: the title of its "ETF Company" relation
--- (a page outside the export), never the link itself. One per wallet so far.
-etf_companies AS (
-    SELECT snapshot_id, source_page_id AS page_id,
-           MAX(target_title) AS etf_company
-    FROM relations
-    WHERE canonical_field = 'etf_company'
-      AND target_title IS NOT NULL
-    GROUP BY snapshot_id, source_page_id
 )
 SELECT
     f.snapshot_id,
@@ -332,12 +329,17 @@ SELECT
     f.value_decimal,
     CAST(NULL AS TEXT) AS currency_code,
     CAST(NULL AS TEXT) AS timezone,
-    c.etf_company
+    -- The fund company of a Fund wallet: the title of its "ETF Company"
+    -- relation (a page outside the export), never the link itself. One per
+    -- wallet so far.
+    (SELECT MAX(r.target_title) FROM relations r
+      WHERE r.snapshot_id = f.snapshot_id AND r.source_page_id = f.page_id
+        AND r.canonical_field = 'etf_company'
+        AND r.target_title IS NOT NULL
+    ) AS etf_company
 FROM fields f
 JOIN pages p ON p.page_id = f.page_id AND p.category = 'Wallet Balance'
-JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id
-LEFT JOIN etf_companies c
-    ON c.snapshot_id = f.snapshot_id AND c.page_id = f.page_id;
+JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id;
 
 DROP VIEW IF EXISTS transaction_observations;
 CREATE VIEW IF NOT EXISTS transaction_observations AS
@@ -378,34 +380,49 @@ WITH fields AS (
         MAX(CASE WHEN canonical_field = 'overpay_marker'
             THEN COALESCE(normalized_text, raw_text) END) AS overpay_raw,
         MAX(CASE WHEN canonical_field = 'expense_tags'
-            THEN COALESCE(normalized_text, raw_text) END) AS tags_json
-    FROM field_observations
+            THEN COALESCE(normalized_text, raw_text) END) AS tags_json,
+        -- Relation targets are looked up per (snapshot, page) group, never
+        -- aggregated over the whole relations table: the snapshot filter on
+        -- the view reaches relations through idx_relations_lookup. They sit
+        -- in this aggregate CTE so that each lookup runs once per row.
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field IN ('From', 'from_relation')
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS from_relation_id,
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field IN ('To', 'to_relation')
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS to_relation_id,
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field IN ('To Budget', 'to_budget_relation', 'Type')
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS budget_relation_id,
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field = 'income_default_budget_allocation'
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS rel_budget_id,
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field = 'income_insert_budget_allocation'
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS rel_insert_budget_id,
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field = 'To Wallet'
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS to_wallet_id,
+        (SELECT MAX(r.target_page_id) FROM relations r
+          WHERE r.snapshot_id = fo.snapshot_id AND r.source_page_id = fo.page_id
+            AND r.canonical_field = '📚 Budget'
+            AND r.resolution_status IN ('resolved', 'resolved_configured')
+        ) AS correction_budget_id
+    FROM field_observations fo
     WHERE resolution_status = 'resolved'
     GROUP BY snapshot_id, page_id, category
-),
-relation_values AS (
-    SELECT
-        snapshot_id,
-        source_page_id AS page_id,
-        MAX(CASE WHEN canonical_field IN ('From', 'from_relation')
-            THEN target_page_id END) AS from_relation_id,
-        MAX(CASE WHEN canonical_field IN ('To', 'to_relation')
-            THEN target_page_id END) AS to_relation_id,
-        MAX(CASE WHEN canonical_field IN (
-                'To Budget', 'to_budget_relation', 'Type'
-            )
-            THEN target_page_id END) AS budget_relation_id,
-        MAX(CASE WHEN canonical_field = 'income_default_budget_allocation'
-            THEN target_page_id END) AS budget_id,
-        MAX(CASE WHEN canonical_field = 'income_insert_budget_allocation'
-            THEN target_page_id END) AS insert_budget_id,
-        MAX(CASE WHEN canonical_field = 'To Wallet'
-            THEN target_page_id END) AS to_wallet_id,
-        MAX(CASE WHEN canonical_field = '📚 Budget'
-            THEN target_page_id END) AS correction_budget_id
-    FROM relations
-    WHERE resolution_status IN ('resolved', 'resolved_configured')
-    GROUP BY snapshot_id, source_page_id
 )
 SELECT
     f.snapshot_id,
@@ -431,30 +448,30 @@ SELECT
     -- budget IDs, not accounts. A Correction adjusts one wallet (To Wallet)
     -- and names its budget (📚 Budget).
     CASE WHEN f.category = 'Budgets Transactions' THEN NULL
-        ELSE r.from_relation_id END AS from_account_id,
+        ELSE f.from_relation_id END AS from_account_id,
     CASE
         WHEN f.category = 'Budgets Transactions' THEN NULL
-        WHEN f.category = 'Correction' THEN r.to_wallet_id
-        ELSE r.to_relation_id
+        WHEN f.category = 'Correction' THEN f.to_wallet_id
+        ELSE f.to_relation_id
     END AS to_account_id,
-    CASE WHEN f.category = 'Budgets Transactions' THEN r.from_relation_id
+    CASE WHEN f.category = 'Budgets Transactions' THEN f.from_relation_id
         END AS from_budget_id,
     CASE
-        WHEN f.category = 'Budgets Transactions' THEN r.to_relation_id
-        WHEN f.category = 'Correction' THEN r.correction_budget_id
-        WHEN r.budget_id IS NOT NULL AND r.insert_budget_id IS NOT NULL
+        WHEN f.category = 'Budgets Transactions' THEN f.to_relation_id
+        WHEN f.category = 'Correction' THEN f.correction_budget_id
+        WHEN f.rel_budget_id IS NOT NULL AND f.rel_insert_budget_id IS NOT NULL
             THEN NULL
-        ELSE COALESCE(r.budget_id, r.insert_budget_id, r.budget_relation_id)
+        ELSE COALESCE(f.rel_budget_id, f.rel_insert_budget_id, f.budget_relation_id)
     END AS to_budget_id,
     CASE
-        WHEN f.category = 'Budgets Transactions' THEN r.to_relation_id
-        WHEN f.category = 'Correction' THEN r.correction_budget_id
-        WHEN r.budget_id IS NOT NULL AND r.insert_budget_id IS NOT NULL
+        WHEN f.category = 'Budgets Transactions' THEN f.to_relation_id
+        WHEN f.category = 'Correction' THEN f.correction_budget_id
+        WHEN f.rel_budget_id IS NOT NULL AND f.rel_insert_budget_id IS NOT NULL
             THEN NULL
-        ELSE COALESCE(r.budget_id, r.insert_budget_id, r.budget_relation_id)
+        ELSE COALESCE(f.rel_budget_id, f.rel_insert_budget_id, f.budget_relation_id)
     END AS budget_id,
-    r.budget_id AS default_budget_id,
-    r.insert_budget_id,
+    f.rel_budget_id AS default_budget_id,
+    f.rel_insert_budget_id AS insert_budget_id,
     f.tags_json,
     f.description,
     f.notes,
@@ -468,8 +485,6 @@ SELECT
 FROM fields f
 JOIN pages p ON p.page_id = f.page_id
 JOIN export_snapshots s ON s.snapshot_id = f.snapshot_id
-LEFT JOIN relation_values r
-    ON r.snapshot_id = f.snapshot_id AND r.page_id = f.page_id
 WHERE f.category IN (
     'Expenses', 'Income', 'Internal Transactions',
     'Budgets Transactions', 'Correction', 'Saving Investing'
