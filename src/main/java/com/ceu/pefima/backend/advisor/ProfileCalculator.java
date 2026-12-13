@@ -25,11 +25,20 @@ final class ProfileCalculator {
 
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
+    static final int MAX_HOLDINGS = 32;
+
+    static final int MAX_MONTHS = 1200;
+
+    static final int MAX_SCALE = 4;
+
+    static final int MAX_INTEGER_DIGITS = 18;
+
     private ProfileCalculator() {
     }
 
     /** The comparison without the LLM review. */
     static ProfileAnalysis analyse(ProfileInput input) {
+        validate(input);
         Map<AssetClass, BigDecimal> values = holdings(input);
         BigDecimal total = values.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
         if (total.signum() <= 0) {
@@ -74,6 +83,43 @@ final class ProfileCalculator {
         BigDecimal debts = input.debts() == null ? BigDecimal.ZERO : input.debts().abs();
         return new ProfileAnalysis(total, debts, List.copyOf(current), emergencyMonths(input), List.copyOf(scenarios),
                 closest, null, null, DISCLAIMER);
+    }
+
+    /**
+     * Bounds every number before any arithmetic. A value such as {@code 1e999999999}
+     * is short JSON but would force BigDecimal to build a billion-digit integer, so
+     * scale and integer digits are capped, as are the list and month counts.
+     */
+    static void validate(ProfileInput input) {
+        if (input.holdings() != null && input.holdings().size() > MAX_HOLDINGS) {
+            throw new InvalidProfileException("A profile can have at most " + MAX_HOLDINGS + " holdings");
+        }
+        if (input.monthsWithData() < 0 || input.monthsWithData() > MAX_MONTHS) {
+            throw new InvalidProfileException("monthsWithData must be between 0 and " + MAX_MONTHS);
+        }
+        if (input.holdings() != null) {
+            for (ProfileInput.Holding holding : input.holdings()) {
+                if (holding != null) {
+                    requireBounded(holding.value());
+                }
+            }
+        }
+        requireBounded(input.debts());
+        requireBounded(input.emergencyFundBalance());
+        requireBounded(input.emergencyWalletsTotal());
+        requireBounded(input.monthlyExpensesAvg());
+        requireBounded(input.monthlyIncomeAvg());
+    }
+
+    private static void requireBounded(@Nullable BigDecimal value) {
+        if (value == null) {
+            return;
+        }
+        if (value.scale() < -MAX_INTEGER_DIGITS || value.scale() > MAX_SCALE
+                || value.precision() - value.scale() > MAX_INTEGER_DIGITS) {
+            throw new InvalidProfileException("Amounts must have at most " + MAX_INTEGER_DIGITS
+                    + " integer digits and " + MAX_SCALE + " decimals");
+        }
     }
 
     private static Map<AssetClass, BigDecimal> holdings(ProfileInput input) {

@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -36,6 +37,12 @@ class LmStudioClient {
 
     private final int maxTokens;
 
+    /**
+     * One review at a time: each can hold a request thread for minutes, so parallel
+     * calls would exhaust the server's threads and only queue up in LM Studio.
+     */
+    private final Semaphore slot = new Semaphore(1);
+
     LmStudioClient(RestClient restClient, URI baseUrl, String model, double temperature, int maxTokens) {
         this.restClient = restClient;
         this.baseUrl = baseUrl;
@@ -49,6 +56,18 @@ class LmStudioClient {
     }
 
     AiReview review(String system, String user) {
+        if (!this.slot.tryAcquire()) {
+            throw new AdvisorUnavailableException("Another AI review is already running. Try again when it finishes.");
+        }
+        try {
+            return send(system, user);
+        }
+        finally {
+            this.slot.release();
+        }
+    }
+
+    private AiReview send(String system, String user) {
         // reasoning_effort "none" turns off the thinking pass of reasoning models such as
         // gemma 4, which otherwise spends most of the token budget before answering.
         Map<String, Object> request = Map.of("model", this.model, "temperature", this.temperature, "stream", false,

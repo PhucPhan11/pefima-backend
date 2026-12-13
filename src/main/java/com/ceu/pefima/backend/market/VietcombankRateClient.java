@@ -1,7 +1,8 @@
 package com.ceu.pefima.backend.market;
 
 import java.io.IOException;
-import java.io.StringReader;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Clock;
@@ -69,14 +70,14 @@ class VietcombankRateClient implements ExchangeRateClient {
 
     @Override
     public FxQuote fetch() {
-        String body;
+        byte[] body;
         try {
-            body = this.restClient.get().uri(this.rateUrl).retrieve().body(String.class);
+            body = MarketHttp.get(this.restClient, this.rateUrl);
         }
         catch (RestClientException ex) {
             throw new MarketPriceUnavailableException("Could not read the Vietcombank exchange-rate list", ex);
         }
-        if (body == null || body.isBlank()) {
+        if (new String(body, StandardCharsets.UTF_8).isBlank()) {
             throw new MarketPriceUnavailableException("The Vietcombank exchange-rate list was empty");
         }
         Document document = parse(body);
@@ -96,7 +97,7 @@ class VietcombankRateClient implements ExchangeRateClient {
         return new FxQuote(List.copyOf(rows), dateTime(document), this.clock.instant());
     }
 
-    private static Document parse(String body) {
+    private static Document parse(byte[] body) {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -105,7 +106,7 @@ class VietcombankRateClient implements ExchangeRateClient {
             factory.setExpandEntityReferences(false);
             DocumentBuilder builder = factory.newDocumentBuilder();
             builder.setErrorHandler(RETHROW);
-            return builder.parse(new InputSource(new StringReader(body)));
+            return builder.parse(new InputSource(new ByteArrayInputStream(body)));
         }
         catch (ParserConfigurationException | SAXException | IOException ex) {
             throw new MarketPriceUnavailableException("The Vietcombank exchange-rate list is not valid XML", ex);

@@ -108,6 +108,14 @@ class VietcombankRateClientTest {
             .withMessageContaining("Could not read");
     }
 
+    @Test
+    void refusesAnOversizedBody() {
+        this.server.expect(requestTo(RATE_URL))
+            .andRespond(withSuccess(" ".repeat(MarketHttp.MAX_BODY_BYTES + 1), MediaType.TEXT_XML));
+        assertThatExceptionOfType(MarketPriceUnavailableException.class).isThrownBy(this.client::fetch)
+            .withMessageContaining("Could not read");
+    }
+
     private void respond(String xml) {
         this.server.expect(requestTo(RATE_URL))
             .andExpect(method(HttpMethod.GET))

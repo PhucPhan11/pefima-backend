@@ -3,6 +3,7 @@ package com.ceu.pefima.backend.market;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +31,14 @@ public class ExchangeRateService {
     private final Clock clock;
 
     private @Nullable FxQuote cached;
+
+    /**
+     * The last failed fetch, kept for {@link MarketCache#FAILURE_TTL} so that callers
+     * hitting the endpoint while the feed is down don't each cause an outbound call.
+     */
+    private @Nullable MarketPriceUnavailableException failure;
+
+    private @Nullable Instant failedAt;
 
     ExchangeRateService(ExchangeRateClient client, List<String> currencies, Duration cacheTtl, Clock clock) {
         this.client = client;
@@ -75,7 +84,22 @@ public class ExchangeRateService {
     private synchronized FxQuote quote() {
         FxQuote quote = this.cached;
         if (quote == null || quote.fetchedAt().plus(this.cacheTtl).isBefore(this.clock.instant())) {
-            quote = this.client.fetch();
+            Instant now = this.clock.instant();
+            MarketPriceUnavailableException lastFailure = this.failure;
+            if (lastFailure != null && this.failedAt != null
+                    && this.failedAt.plus(MarketCache.FAILURE_TTL).isAfter(now)) {
+                throw new MarketPriceUnavailableException(lastFailure.getMessage(), lastFailure);
+            }
+            try {
+                quote = this.client.fetch();
+            }
+            catch (MarketPriceUnavailableException ex) {
+                this.failure = ex;
+                this.failedAt = now;
+                throw ex;
+            }
+            this.failure = null;
+            this.failedAt = null;
             this.cached = quote;
         }
         return quote;
