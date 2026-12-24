@@ -60,7 +60,7 @@ The test run prints a Mockito "self-attaching inline-mock-maker" warning. It's h
 ```text
 src/main/java/com/ceu/pefima/backend/
   PefimaBackendApplication.java    entry point
-  api/                             REST controller, problem-detail error mapping, OpenAPI info
+  api/                             REST controllers, problem-detail error mapping, OpenAPI info, LocalOnlyFilter
   source/                          read-only ports (*Source interfaces) + exceptions
   source/model/                    records returned by the ports (BigDecimal, LocalDate, Provenance)
   source/sqlite/                   adapter over the notion_cleanup SQLite DB + SqliteSourceConfiguration
@@ -145,6 +145,18 @@ The backend collects data from `pefima-data` through source-agnostic ports in `s
 - On this machine (GTX 1050 4 GB, 16 GB RAM) gemma runs mostly on the CPU at about 3 tokens a second. One review took about 3–4 minutes. Keep `timeout` below the frontend's 300 s fetch limit.
 - Start LM Studio with `lms server start` and `lms load google/gemma-4-e4b`.
 - Test with `MockRestServiceServer` and synthetic profiles (`advisor/*Test`), never against LM Studio.
+
+## Security hardening
+
+Added 2026-12-13 after a white-box attack review. There is still no authentication or Spring Security; these measures keep the single-user loopback app safe:
+
+- `api/LocalOnlyFilter` runs first on every request. It answers 421 unless the `Host` is `localhost`, `127.0.0.1` or `[::1]` (any port), because binding to loopback alone doesn't stop DNS rebinding from a website. It answers 403 when an `Origin` header is present and isn't one of those hosts. It answers 413 for a `Content-Length` over 64 KB, and stops chunked bodies at the same size. It also sets `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY`. Don't widen the allowlists without the user's say-so.
+- `ProfileCalculator.validate` bounds the advisor input before any arithmetic: at most 18 integer digits and 4 decimals per amount, at most 32 holdings, and `monthsWithData` from 0 to 1200. Without the bounds, `1e999999999` (11 characters of JSON) makes BigDecimal build a billion-digit number.
+- `LmStudioClient` runs one review at a time (`Semaphore`). A second `ai=true` call gets `aiError` straight away rather than holding a thread for minutes.
+- The advisor `base-url` must be `localhost` or a loopback IP literal. Other host names are refused even if they resolve to 127.0.0.1, because the HTTP client resolves them again on each connection.
+- The market feeds (`MarketHttp`) follow no redirects, use one overall timeout and read at most 1 MB. A failed fetch is remembered for 60 s (`MarketCache.FAILURE_TTL`), so requests during an outage don't each call PNJ or Vietcombank.
+- Exception messages that reach clients stay value-free and path-free. `SnapshotCache` logs the database path at DEBUG only.
+- Actuator was removed (it was unused). Don't add it back without the user's say-so.
 
 ## Spring Boot 4 notes
 

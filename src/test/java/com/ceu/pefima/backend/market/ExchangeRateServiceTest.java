@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 class ExchangeRateServiceTest {
 
@@ -58,6 +59,19 @@ class ExchangeRateServiceTest {
         assertThat(this.client.calls).isEqualTo(2);
     }
 
+    @Test
+    void remembersAFailureForAMinuteThenRetries() {
+        ExchangeRateService service = service(List.of("AAA"), Duration.ofMinutes(15));
+        this.client.failNext = true;
+        assertThatExceptionOfType(MarketPriceUnavailableException.class).isThrownBy(service::current);
+        this.clock.advance(Duration.ofSeconds(59));
+        assertThatExceptionOfType(MarketPriceUnavailableException.class).isThrownBy(service::current);
+        assertThat(this.client.calls).isEqualTo(1);
+        this.clock.advance(Duration.ofSeconds(1));
+        assertThat(service.current().rates()).hasSize(1);
+        assertThat(this.client.calls).isEqualTo(2);
+    }
+
     private ExchangeRateService service(List<String> currencies, Duration ttl) {
         return new ExchangeRateService(this.client, currencies, ttl, this.clock);
     }
@@ -68,6 +82,8 @@ class ExchangeRateServiceTest {
 
         int calls;
 
+        boolean failNext;
+
         CountingClient(Clock clock) {
             this.clock = clock;
         }
@@ -75,6 +91,10 @@ class ExchangeRateServiceTest {
         @Override
         public FxQuote fetch() {
             this.calls++;
+            if (this.failNext) {
+                this.failNext = false;
+                throw new MarketPriceUnavailableException("synthetic failure");
+            }
             return new FxQuote(List.of(
                     new FxQuote.Row("AAA", "SYNTHETIC ONE", new BigDecimal("1234.5"), new BigDecimal("1240"),
                             new BigDecimal("1300")),

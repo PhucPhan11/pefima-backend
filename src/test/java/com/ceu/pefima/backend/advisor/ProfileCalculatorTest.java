@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import com.ceu.pefima.backend.advisor.ProfileAnalysis.ScenarioLine;
 import com.ceu.pefima.backend.advisor.ProfileAnalysis.ScenarioResult;
@@ -97,6 +98,43 @@ class ProfileCalculatorTest {
         assertThatExceptionOfType(InvalidProfileException.class)
             .isThrownBy(() -> ProfileCalculator.analyse(input(List.of(holding(AssetClass.SAFE, "0")))))
             .withMessageContaining("no positive holdings");
+    }
+
+    @Test
+    @Timeout(5)
+    void refusesAScaleBombBeforeAnyArithmetic() {
+        // 1e999999999 is 11 characters of JSON but a billion-digit integer once added.
+        ProfileInput bomb = input(List.of(new Holding(AssetClass.SAFE, new BigDecimal("1e999999999")),
+                holding(AssetClass.GOLD, "1")));
+        assertThatExceptionOfType(InvalidProfileException.class).isThrownBy(() -> ProfileCalculator.analyse(bomb))
+            .withMessageContaining("integer digits");
+        ProfileInput tiny = input(List.of(new Holding(AssetClass.SAFE, new BigDecimal("1e-999999999"))));
+        assertThatExceptionOfType(InvalidProfileException.class).isThrownBy(() -> ProfileCalculator.analyse(tiny));
+    }
+
+    @Test
+    void boundsEveryAmountNotOnlyHoldings() {
+        ProfileInput input = new ProfileInput(List.of(holding(AssetClass.SAFE, "100")), null, null, null,
+                new BigDecimal("1e999999999"), null, 6);
+        assertThatExceptionOfType(InvalidProfileException.class).isThrownBy(() -> ProfileCalculator.analyse(input));
+    }
+
+    @Test
+    void acceptsLargeButRealisticAmountsInExponentForm() {
+        ProfileAnalysis analysis = ProfileCalculator
+            .analyse(input(List.of(new Holding(AssetClass.SAFE, new BigDecimal("1e12")), holding(AssetClass.GOLD,
+                    "0.5"))));
+        assertThat(analysis.totalAssets()).isEqualByComparingTo("1000000000000.5");
+    }
+
+    @Test
+    void capsTheHoldingsAndMonths() {
+        List<Holding> many = java.util.Collections.nCopies(ProfileCalculator.MAX_HOLDINGS + 1,
+                holding(AssetClass.SAFE, "1"));
+        assertThatExceptionOfType(InvalidProfileException.class).isThrownBy(() -> ProfileCalculator.analyse(input(many)));
+        ProfileInput months = new ProfileInput(List.of(holding(AssetClass.SAFE, "1")), null, null, null, null, null,
+                -1);
+        assertThatExceptionOfType(InvalidProfileException.class).isThrownBy(() -> ProfileCalculator.analyse(months));
     }
 
 }

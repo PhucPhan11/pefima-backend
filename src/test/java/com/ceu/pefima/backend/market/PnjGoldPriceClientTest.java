@@ -96,6 +96,14 @@ class PnjGoldPriceClientTest {
             .withMessageContaining("Could not read");
     }
 
+    @Test
+    void refusesAnOversizedBody() {
+        this.server.expect(requestTo(PRICE_URL))
+            .andRespond(withSuccess(" ".repeat(MarketHttp.MAX_BODY_BYTES + 1), MediaType.APPLICATION_JSON));
+        assertThatExceptionOfType(MarketPriceUnavailableException.class).isThrownBy(this.client::fetch)
+            .withMessageContaining("Could not read");
+    }
+
     private void respond(String json) {
         this.server.expect(requestTo(PRICE_URL))
             .andExpect(method(HttpMethod.GET))

@@ -106,7 +106,8 @@ class SnapshotCacheTest {
         Files.delete(this.file);
         assertThatExceptionOfType(PefimaSourceException.class)
             .isThrownBy(() -> this.cache.get("view", "snapshot-a", this::load))
-            .withMessageContaining("not readable");
+            .withMessageContaining("not readable")
+            .satisfies((ex) -> assertThat(ex.getMessage()).doesNotContain(this.file.getFileName().toString()));
     }
 
     private List<String> load() {

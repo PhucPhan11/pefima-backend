@@ -8,7 +8,9 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -18,6 +20,8 @@ import org.springframework.web.client.RestClientException;
  * a price the shop does not quote comes as an empty string.
  */
 class PnjGoldPriceClient implements GoldPriceClient {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
 
@@ -40,15 +44,22 @@ class PnjGoldPriceClient implements GoldPriceClient {
 
     @Override
     public GoldQuote fetch() {
-        JsonNode body;
+        byte[] bytes;
         try {
-            body = this.restClient.get().uri(this.priceUrl).retrieve().body(JsonNode.class);
+            bytes = MarketHttp.get(this.restClient, this.priceUrl);
         }
         catch (RestClientException ex) {
             throw new MarketPriceUnavailableException("Could not read the PNJ gold price list", ex);
         }
-        if (body == null) {
+        if (bytes.length == 0) {
             throw new MarketPriceUnavailableException("The PNJ gold price list was empty");
+        }
+        JsonNode body;
+        try {
+            body = JSON.readTree(bytes);
+        }
+        catch (JacksonException ex) {
+            throw new MarketPriceUnavailableException("The PNJ gold price list is not valid JSON", ex);
         }
         for (JsonNode item : body.path("data")) {
             if (this.productCode.equals(item.path("masp").asString(""))) {

@@ -11,6 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Supplier;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 import org.jspecify.annotations.Nullable;
 
 import com.ceu.pefima.backend.source.PefimaSourceException;
@@ -26,6 +28,8 @@ import com.ceu.pefima.backend.source.PefimaSourceException;
  * lists are small and grow only with new snapshots.
  */
 final class SnapshotCache {
+
+    private static final Log logger = LogFactory.getLog(SnapshotCache.class);
 
     private final Path file;
 
@@ -78,7 +82,9 @@ final class SnapshotCache {
             return new Stamp(Files.getLastModifiedTime(this.file).toMillis(), Files.size(this.file));
         }
         catch (IOException ex) {
-            throw new PefimaSourceException("PeFiMa SQLite database not readable: " + this.file, ex);
+            // The message reaches API clients, so the local path goes to the debug log only.
+            logger.debug("PeFiMa SQLite database not readable: " + this.file, ex);
+            throw new PefimaSourceException("PeFiMa SQLite database not readable", ex);
         }
     }
 

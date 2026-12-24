@@ -1,6 +1,9 @@
 package com.ceu.pefima.backend.advisor;
 
 import java.net.URI;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -102,6 +105,32 @@ class LmStudioClientTest {
     private static String answer(String content) {
         String escaped = content.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n");
         return "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"" + escaped + "\"}}]}";
+    }
+
+    @Test
+    void runsOneReviewAtATime() throws Exception {
+        CountDownLatch inFlight = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        this.server.expect(requestTo(ENDPOINT)).andRespond((request) -> {
+            inFlight.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            }
+            catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return withSuccess(answer("{\"profileSummary\":\"s\",\"riskReading\":\"r\"}"),
+                    MediaType.APPLICATION_JSON)
+                .createResponse(request);
+        });
+        CompletableFuture<AiReview> first = CompletableFuture.supplyAsync(() -> this.client.review("system", "user"));
+        assertThat(inFlight.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThatExceptionOfType(AdvisorUnavailableException.class)
+            .isThrownBy(() -> this.client.review("system", "user"))
+            .withMessageContaining("already running");
+        release.countDown();
+        assertThat(first.get(10, TimeUnit.SECONDS).profileSummary()).isEqualTo("s");
+        this.server.verify();
     }
 
 }
