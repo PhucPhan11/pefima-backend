@@ -188,7 +188,6 @@ Categories: `Balance`, `Budget`, `Budgets Transactions`, `Correction`, `Debt`, `
 
 ## Repo gotchas
 
-- `README.md` is **UTF-16 LE with BOM** (it contains only a title). Rewrite it as UTF-8 if you edit it, and tell the user you did.
 - `.gitattributes` forces `mvnw` to LF and `*.cmd` to CRLF. `core.autocrlf=true` in this checkout.
 - `.idea/` and `target/` are git-ignored.
 
