@@ -15,7 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|
 | Spring Boot | `4.2.1` (parent `spring-boot-starter-parent`; upgraded from 4.0.6 on 2026-10-19, from 4.1.1 on 2026-10-22, from 4.1.2 on 2026-12-03 and from 4.2.0 on 2026-12-25). 4.2 is the first Boot line that officially supports Java 27 |
 | Java | `27` (`<java.version>` in `pom.xml`; moved from 21 on 2026-10-22), through a JDK toolchain (see "JDK toolchain" below) |
-| Build | Maven via wrapper (`mvnw` / `mvnw.cmd`, wrapper 3.3.4, Maven 3.9.16, `only-script` distribution), plus `maven-toolchains-plugin` (`select-jdk-toolchain`; pinned via `<maven-toolchains-plugin.version>`, not in the Boot BOM), and `jacoco-maven-plugin` (pinned via `<jacoco-maven-plugin.version>`, not in the Boot BOM; `prepare-agent` + `report` on `verify`, no coverage threshold) |
+| Build | Maven via wrapper (`mvnw` / `mvnw.cmd`, wrapper 3.3.4, Maven 3.10.3, `only-script` distribution), plus `maven-toolchains-plugin` (`select-jdk-toolchain`; pinned via `<maven-toolchains-plugin.version>`, not in the Boot BOM), and `jacoco-maven-plugin` (pinned via `<jacoco-maven-plugin.version>`, not in the Boot BOM; `prepare-agent` + `report` on `verify`, no coverage threshold) |
 | Dependencies | `spring-boot-starter`, `spring-boot-starter-webmvc`, `springdoc-openapi-starter-webmvc-ui` (pinned via `<springdoc.version>`; the 3.x line is the one for Boot 4), `spring-jdbc` (plain, not the starter), `org.xerial:sqlite-jdbc` (pinned via `<sqlite-jdbc.version>`, not in the Boot BOM), `spring-boot-starter-test` (JUnit 5, AssertJ, Mockito) |
 | Coordinates | `com.ceu.pefima:backend:0.0.1-SNAPSHOT`, base package `com.ceu.pefima.backend` |
 
