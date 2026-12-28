@@ -55,6 +55,15 @@ Don't change system or user environment variables yourself. Tell the user instea
 
 The test run prints a Mockito "self-attaching inline-mock-maker" warning. It's harmless for now.
 
+## Continuous integration
+
+`.github/workflows/build.yml` runs `./mvnw clean verify` on `ubuntu-latest` for every pull request, every push to `main`, and by hand (`workflow_dispatch`). The check is called `Build and test`.
+
+- `setup-java` installs Temurin 27 as `JAVA_HOME`, so Maven itself runs on 27 there too, and `select-jdk-toolchain` picks the same JDK. When `java.version` changes in `pom.xml`, change `java-version` in the workflow as well.
+- Artifacts are kept for 14 days: `jacoco-report` when the build passes, `surefire-reports` when it fails.
+- The repository is public, so logs and artifacts are too. The build uses only synthetic test data and no secrets: never give it the `pefima-data` repository, a real database or `pefima-local.properties`.
+- Tests must pass on both Windows and Linux.
+
 ## Layout
 
 ```text
@@ -189,6 +198,7 @@ Categories: `Balance`, `Budget`, `Budgets Transactions`, `Correction`, `Debt`, `
 ## Repo gotchas
 
 - `.gitattributes` forces `mvnw` to LF and `*.cmd` to CRLF. `core.autocrlf=true` in this checkout.
+- `mvnw` must stay executable in git (mode `100755`), or CI fails with "Permission denied". Windows doesn't show the mode, so check it with `git ls-files -s mvnw` after a wrapper update.
 - `.idea/` and `target/` are git-ignored.
 
 ## graphify

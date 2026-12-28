@@ -100,6 +100,8 @@ The OpenAPI JSON is at `/v3/api-docs`. Errors are returned as problem details (`
 
 The coverage report is written to `target\site\jacoco\index.html`. Tests use only made-up data and never call PNJ, Vietcombank or LM Studio.
 
+GitHub Actions runs the same build on Linux for every pull request and every push to `main` ([runs](https://github.com/PhucPhan11/pefima-backend/actions/workflows/build.yml)). Each successful run keeps its coverage report for 14 days as the `jacoco-report` artifact.
+
 ## Project layout
 
 ```text
