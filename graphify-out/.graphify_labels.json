@@ -1,12 +1,1 @@
-{
-  "2": "Spring Configuration & HTTP Clients",
-  "6": "Architecture Docs (CLAUDE.md)",
-  "8": "Market Price Parsing (XML/JSON)",
-  "10": "API Error Mapping",
-  "13": "Maven Wrapper Script",
-  "19": "NullMarked Packages",
-  "20": "Application Entry Point",
-  "21": "Advisor Unavailable Error",
-  "22": "MCP Config",
-  "23": "Maven Coordinates"
-}
+{"0": "SQLite Source Configuration", "1": "Snapshot Data REST API", "2": "Risk Scenarios & Profile Analysis", "3": "External HTTP Clients", "4": "Project Docs & Design Notes", "5": "Controller & Client Test Support", "6": "Gold & Exchange Rate Services", "7": "Local-Only Request Filter", "8": "Synthetic Test Database", "9": "Configuration & Filter Tests", "10": "API Error Handling", "11": "SQLite Test Fixtures", "12": "Profile Calculator Tests", "13": "Snapshot Cache", "14": "Cached Snapshot Reads", "15": "SQLite Source Tests", "16": "Controllers Without Source Tests", "17": "SQLite Row Mapping", "18": "Transaction Kinds", "19": "Wallet Account Source", "20": "Maven Wrapper Script", "21": "Budget Envelope Source", "22": "OpenAPI & Startup Tests", "23": "Vietcombank Client Tests", "24": "PNJ Client Tests", "25": "Null-Marked Packages", "26": "Transaction Source", "27": "Application Entry Point", "28": "Advisor Unavailable Exception", "29": "IDE MCP Config", "30": "Maven Project"}
