@@ -9,6 +9,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Remote: `https://github.com/PhucPhan11/pefima-backend.git`, default branch `main`.
 - Commit style so far: Conventional Commits (`feat: ...`).
 
+## Related repositories
+
+PeFiMa is three repositories, checked out side by side. Data flows one way: `pefima-data` → `pefima-backend` → `pefima-frontend`.
+
+| Repository | Role | Contract with this repository |
+|---|---|---|
+| `pefima-data` (private), `..\pefima-data` | Provides the data: builds the SQLite database from Notion exports | `notion_cleanup\schema.sql`: this backend pins its version and reads its views (see "Data source") |
+| `pefima-frontend` (private), `..\pefima-frontend` | Displays the data served here | The REST API under `/api`: paths, fields and error statuses (see "REST API", "Market prices" and "Investment profile advisor") |
+
+When a change here needs a change in one of them, open an issue in that repository (user request, 2026-12-25):
+
+- Open it without asking again, one issue per affected repository, with `gh issue create -R PhucPhan11/<repository>`. Search its open issues first to avoid duplicates.
+- Say what is needed, why, and which backend issue or PR it belongs to. Give the user the link.
+- Don't edit the sibling checkout unless the user asks for it.
+- This repository is public and the other two are private. Don't copy private content into issues or PRs here, and never put real financial data in any issue.
+
 ## Stack
 
 | Item | Value |
