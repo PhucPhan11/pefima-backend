@@ -9,6 +9,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Remote: `https://github.com/PhucPhan11/pefima-backend.git`, default branch `main`.
 - Commit style so far: Conventional Commits (`feat: ...`).
 
+## Related repositories
+
+PeFiMa is three repositories, checked out side by side. Data flows one way: `pefima-data` → `pefima-backend` → `pefima-frontend`.
+
+| Repository | Role | Contract with this repository |
+|---|---|---|
+| `pefima-data` (private), `..\pefima-data` | Provides the data: builds the SQLite database from Notion exports | `notion_cleanup\schema.sql`: this backend pins its version and reads its views (see "Data source") |
+| `pefima-frontend` (private), `..\pefima-frontend` | Displays the data served here | The REST API under `/api`: paths, fields and error statuses (see "REST API", "Market prices" and "Investment profile advisor") |
+
+When a change here needs a change in one of them, open an issue in that repository (user request, 2026-12-25):
+
+- Open it without asking again, one issue per affected repository, with `gh issue create -R PhucPhan11/<repository>`. Search its open issues first to avoid duplicates.
+- Say what is needed, why, and which backend issue or PR it belongs to. Give the user the link.
+- Don't edit the sibling checkout unless the user asks for it.
+- This repository is public and the other two are private. Don't copy private content into issues or PRs here, and never put real financial data in any issue.
+
 ## Stack
 
 | Item | Value |
@@ -54,6 +70,15 @@ Don't change system or user environment variables yourself. Tell the user instea
 - `vmArgs` of the backend launch in the VS Code workspace.
 
 The test run prints a Mockito "self-attaching inline-mock-maker" warning. It's harmless for now.
+
+## Continuous integration
+
+`.github/workflows/build.yml` runs `./mvnw clean verify` on `ubuntu-latest` for every pull request, every push to `main`, and by hand (`workflow_dispatch`). The check is called `Build and test`.
+
+- `setup-java` installs Temurin 27 as `JAVA_HOME`, so Maven itself runs on 27 there too, and `select-jdk-toolchain` picks the same JDK. When `java.version` changes in `pom.xml`, change `java-version` in the workflow as well.
+- Artifacts are kept for 14 days: `jacoco-report` when the build passes, `surefire-reports` when it fails.
+- The repository is public, so logs and artifacts are too. The build uses only synthetic test data and no secrets: never give it the `pefima-data` repository, a real database or `pefima-local.properties`.
+- Tests must pass on both Windows and Linux.
 
 ## Layout
 
@@ -189,6 +214,7 @@ Categories: `Balance`, `Budget`, `Budgets Transactions`, `Correction`, `Debt`, `
 ## Repo gotchas
 
 - `.gitattributes` forces `mvnw` to LF and `*.cmd` to CRLF. `core.autocrlf=true` in this checkout.
+- `mvnw` must stay executable in git (mode `100755`), or CI fails with "Permission denied". Windows doesn't show the mode, so check it with `git ls-files -s mvnw` after a wrapper update.
 - `.idea/` and `target/` are git-ignored.
 
 ## graphify
